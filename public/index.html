@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>云象棋</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <h1>云象棋</h1>
+      <div id="userBadge" class="badge hidden"></div>
+    </header>
+
+    <section id="authView" class="card">
+      <h2>登录</h2>
+      <form id="loginForm" class="form">
+        <input id="loginUser" placeholder="用户名" required />
+        <input id="loginPass" placeholder="密码" type="password" required />
+        <button type="submit">登录</button>
+      </form>
+      <p class="muted">还没有账号？<a href="#" id="toRegister">去注册</a></p>
+    </section>
+
+    <section id="registerView" class="card hidden">
+      <h2>注册</h2>
+      <form id="registerForm" class="form">
+        <input id="regUser" placeholder="用户名（唯一）" required />
+        <input id="regPass" placeholder="密码" type="password" required />
+        <button type="submit">注册</button>
+      </form>
+      <p class="muted">已有账号？<a href="#" id="toLogin">去登录</a></p>
+    </section>
+
+    <section id="lobbyView" class="hidden">
+      <div class="card">
+        <h2>选择模式</h2>
+        <div class="mode-grid">
+          <div class="mode-card">
+            <h3>人人对战</h3>
+            <p class="muted">创建房间或加入他人房间。满员可观战。</p>
+            <button id="refreshRoomsBtn" class="ghost">刷新房间</button>
+            <button id="createRoomBtn">创建新房间</button>
+          </div>
+          <div class="mode-card">
+            <h3>人机对战</h3>
+            <p class="muted">选择 AI 难度并开始。</p>
+            <div class="ai-buttons">
+              <button data-level="小白" class="aiLevelBtn">小白</button>
+              <button data-level="爱好者" class="aiLevelBtn">爱好者</button>
+              <button data-level="大师" class="aiLevelBtn">大师</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>房间列表（人人对战）</h2>
+        <div id="roomsList" class="rooms"></div>
+      </div>
+    </section>
+
+    <section id="roomView" class="hidden">
+      <div class="card room-header">
+        <div>
+          <h2 id="roomTitle">对局房间</h2>
+          <p id="roomStatus" class="muted"></p>
+        </div>
+        <div class="room-actions">
+          <button id="undoBtn" class="ghost">悔棋</button>
+          <button id="backLobbyBtn">返回模式页</button>
+        </div>
+      </div>
+
+      <div class="board-wrap card">
+        <div id="capturedTop" class="captured"></div>
+        <div id="board" class="board"></div>
+        <div id="capturedBottom" class="captured"></div>
+      </div>
+    </section>
+
+    <p id="toast" class="toast hidden"></p>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

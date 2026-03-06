@@ -1,0 +1,525 @@
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+const sqlite3 = require('sqlite3').verbose();
+const { Server } = require('socket.io');
+
+const PORT = process.env.PORT || 33221;
+const HOST = '0.0.0.0';
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+const db = new sqlite3.Database(path.join(__dirname, 'data.db'));
+db.serialize(() => {
+  db.run(`CREATE TABLE IF NOT EXISTS users (
+    username TEXT PRIMARY KEY,
+    password TEXT NOT NULL
+  )`);
+});
+
+const sessions = new Map(); // token -> username
+const rooms = new Map(); // roomId -> room
+
+function randId(prefix = 'room') {
+  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function createToken() {
+  return crypto.randomBytes(24).toString('hex');
+}
+
+function authFromReq(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token || !sessions.has(token)) return res.status(401).json({ error: '未登录' });
+  req.username = sessions.get(token);
+  next();
+}
+
+function cloneBoard(board) {
+  return board.map((row) => row.map((c) => (c ? { ...c } : null)));
+}
+
+function initBoard() {
+  const B = Array.from({ length: 10 }, () => Array(9).fill(null));
+  const put = (x, y, t, color) => { B[y][x] = { t, color }; };
+  const back = ['r', 'h', 'e', 'a', 'k', 'a', 'e', 'h', 'r'];
+  back.forEach((t, x) => put(x, 0, t, 'b'));
+  put(1, 2, 'c', 'b'); put(7, 2, 'c', 'b');
+  [0, 2, 4, 6, 8].forEach((x) => put(x, 3, 'p', 'b'));
+
+  back.forEach((t, x) => put(x, 9, t, 'r'));
+  put(1, 7, 'c', 'r'); put(7, 7, 'c', 'r');
+  [0, 2, 4, 6, 8].forEach((x) => put(x, 6, 'p', 'r'));
+  return B;
+}
+
+function inBounds(x, y) { return x >= 0 && x < 9 && y >= 0 && y < 10; }
+function enemy(c1, c2) { return c1 && c2 && c1 !== c2; }
+
+function inPalace(x, y, color) {
+  if (x < 3 || x > 5) return false;
+  return color === 'r' ? y >= 7 && y <= 9 : y >= 0 && y <= 2;
+}
+
+function crossedRiver(y, color) {
+  return color === 'r' ? y <= 4 : y >= 5;
+}
+
+function findKing(board, color) {
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 9; x++) {
+    const p = board[y][x];
+    if (p && p.t === 'k' && p.color === color) return { x, y };
+  }
+  return null;
+}
+
+function kingsFacing(board) {
+  const rk = findKing(board, 'r');
+  const bk = findKing(board, 'b');
+  if (!rk || !bk || rk.x !== bk.x) return false;
+  const x = rk.x;
+  const [y1, y2] = rk.y < bk.y ? [rk.y, bk.y] : [bk.y, rk.y];
+  for (let y = y1 + 1; y < y2; y++) if (board[y][x]) return false;
+  return true;
+}
+
+function rookLike(board, from, target, cannon = false) {
+  if (from.x !== target.x && from.y !== target.y) return false;
+  const dx = Math.sign(target.x - from.x);
+  const dy = Math.sign(target.y - from.y);
+  let x = from.x + dx, y = from.y + dy, blockers = 0;
+  while (x !== target.x || y !== target.y) {
+    if (board[y][x]) blockers++;
+    x += dx; y += dy;
+  }
+  if (!cannon) return blockers === 0;
+  return blockers;
+}
+
+function pieceAttacks(board, fx, fy, tx, ty) {
+  const p = board[fy][fx];
+  if (!p) return false;
+  const dx = tx - fx, dy = ty - fy;
+  const adx = Math.abs(dx), ady = Math.abs(dy);
+  if (p.t === 'r') return rookLike(board, { x: fx, y: fy }, { x: tx, y: ty }, false);
+  if (p.t === 'c') {
+    if (fx !== tx && fy !== ty) return false;
+    const target = board[ty][tx];
+    const blockers = rookLike(board, { x: fx, y: fy }, { x: tx, y: ty }, true);
+    return target ? blockers === 1 : blockers === 0;
+  }
+  if (p.t === 'h') {
+    if (!((adx === 2 && ady === 1) || (adx === 1 && ady === 2))) return false;
+    const leg = adx === 2 ? { x: fx + dx / 2, y: fy } : { x: fx, y: fy + dy / 2 };
+    return !board[leg.y][leg.x];
+  }
+  if (p.t === 'e') {
+    if (adx !== 2 || ady !== 2) return false;
+    const eye = { x: fx + dx / 2, y: fy + dy / 2 };
+    if (board[eye.y][eye.x]) return false;
+    if (p.color === 'r' && ty < 5) return false;
+    if (p.color === 'b' && ty > 4) return false;
+    return true;
+  }
+  if (p.t === 'a') return adx === 1 && ady === 1 && inPalace(tx, ty, p.color);
+  if (p.t === 'k') {
+    if (fx === tx && ady >= 1) {
+      const tk = board[ty][tx];
+      if (tk && tk.t === 'k' && tk.color !== p.color) {
+        return rookLike(board, { x: fx, y: fy }, { x: tx, y: ty }, false);
+      }
+    }
+    return adx + ady === 1 && inPalace(tx, ty, p.color);
+  }
+  if (p.t === 'p') {
+    const fwd = p.color === 'r' ? -1 : 1;
+    if (dy === fwd && dx === 0) return true;
+    if (crossedRiver(fy, p.color) && dy === 0 && adx === 1) return true;
+    return false;
+  }
+  return false;
+}
+
+function isInCheck(board, color) {
+  const k = findKing(board, color);
+  if (!k) return true;
+  const opp = color === 'r' ? 'b' : 'r';
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 9; x++) {
+    const p = board[y][x];
+    if (p && p.color === opp && pieceAttacks(board, x, y, k.x, k.y)) return true;
+  }
+  return kingsFacing(board);
+}
+
+function applyMove(board, move) {
+  const b = cloneBoard(board);
+  const piece = b[move.from.y][move.from.x];
+  const captured = b[move.to.y][move.to.x];
+  b[move.to.y][move.to.x] = piece;
+  b[move.from.y][move.from.x] = null;
+  return { board: b, captured };
+}
+
+function genPseudoMoves(board, x, y) {
+  const p = board[y][x];
+  if (!p) return [];
+  const moves = [];
+  const add = (tx, ty) => {
+    if (!inBounds(tx, ty)) return;
+    const t = board[ty][tx];
+    if (!t || enemy(p.color, t.color)) moves.push({ from: { x, y }, to: { x: tx, y: ty } });
+  };
+
+  if (p.t === 'r' || p.t === 'c') {
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx, dy]) => {
+      let cx = x + dx, cy = y + dy, jumped = false;
+      while (inBounds(cx, cy)) {
+        const t = board[cy][cx];
+        if (p.t === 'r') {
+          if (!t) moves.push({ from: { x, y }, to: { x: cx, y: cy } });
+          else { if (enemy(p.color, t.color)) moves.push({ from: { x, y }, to: { x: cx, y: cy } }); break; }
+        } else {
+          if (!jumped) {
+            if (!t) moves.push({ from: { x, y }, to: { x: cx, y: cy } });
+            else jumped = true;
+          } else if (t) {
+            if (enemy(p.color, t.color)) moves.push({ from: { x, y }, to: { x: cx, y: cy } });
+            break;
+          }
+        }
+        cx += dx; cy += dy;
+      }
+    });
+  } else if (p.t === 'h') {
+    const jumps = [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[-1,2],[1,-2],[-1,-2]];
+    for (const [dx, dy] of jumps) {
+      const leg = Math.abs(dx) === 2 ? { x: x + dx / 2, y } : { x, y: y + dy / 2 };
+      if (inBounds(leg.x, leg.y) && !board[leg.y][leg.x]) add(x + dx, y + dy);
+    }
+  } else if (p.t === 'e') {
+    [[2,2],[2,-2],[-2,2],[-2,-2]].forEach(([dx,dy]) => {
+      const tx = x + dx, ty = y + dy;
+      const eye = { x: x + dx / 2, y: y + dy / 2 };
+      if (!inBounds(tx, ty) || board[eye.y][eye.x]) return;
+      if (p.color === 'r' && ty < 5) return;
+      if (p.color === 'b' && ty > 4) return;
+      add(tx, ty);
+    });
+  } else if (p.t === 'a') {
+    [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([dx,dy]) => {
+      const tx = x + dx, ty = y + dy;
+      if (inPalace(tx, ty, p.color)) add(tx, ty);
+    });
+  } else if (p.t === 'k') {
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy]) => {
+      const tx = x + dx, ty = y + dy;
+      if (inPalace(tx, ty, p.color)) add(tx, ty);
+    });
+    const opp = p.color === 'r' ? 'b' : 'r';
+    const ok = findKing(board, opp);
+    if (ok && ok.x === x) {
+      let clear = true;
+      const [y1, y2] = y < ok.y ? [y, ok.y] : [ok.y, y];
+      for (let yy = y1 + 1; yy < y2; yy++) if (board[yy][x]) { clear = false; break; }
+      if (clear) moves.push({ from: { x, y }, to: { x: ok.x, y: ok.y } });
+    }
+  } else if (p.t === 'p') {
+    const fwd = p.color === 'r' ? -1 : 1;
+    add(x, y + fwd);
+    if (crossedRiver(y, p.color)) { add(x + 1, y); add(x - 1, y); }
+  }
+
+  return moves;
+}
+
+function legalMoves(board, color) {
+  const ms = [];
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 9; x++) {
+    const p = board[y][x];
+    if (!p || p.color !== color) continue;
+    for (const m of genPseudoMoves(board, x, y)) {
+      const after = applyMove(board, m).board;
+      if (!isInCheck(after, color)) ms.push(m);
+    }
+  }
+  return ms;
+}
+
+function equalMove(a, b) {
+  return a.from.x === b.from.x && a.from.y === b.from.y && a.to.x === b.to.x && a.to.y === b.to.y;
+}
+
+function evaluate(board, aiColor) {
+  const v = { k: 10000, r: 500, h: 300, e: 110, a: 110, c: 350, p: 70 };
+  let s = 0;
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 9; x++) {
+    const p = board[y][x];
+    if (!p) continue;
+    let val = v[p.t] || 0;
+    if (p.t === 'p' && crossedRiver(y, p.color)) val += 25;
+    s += p.color === aiColor ? val : -val;
+  }
+  return s;
+}
+
+function minimax(board, side, aiColor, depth, alpha, beta) {
+  if (depth === 0) return { score: evaluate(board, aiColor) };
+  const moves = legalMoves(board, side);
+  if (!moves.length) {
+    if (isInCheck(board, side)) return { score: side === aiColor ? -99999 : 99999 };
+    return { score: 0 };
+  }
+  const next = side === 'r' ? 'b' : 'r';
+  let bestMove = moves[0];
+  if (side === aiColor) {
+    let best = -Infinity;
+    for (const m of moves) {
+      const nb = applyMove(board, m).board;
+      const sc = minimax(nb, next, aiColor, depth - 1, alpha, beta).score;
+      if (sc > best) { best = sc; bestMove = m; }
+      alpha = Math.max(alpha, sc);
+      if (beta <= alpha) break;
+    }
+    return { score: best, move: bestMove };
+  }
+  let best = Infinity;
+  for (const m of moves) {
+    const nb = applyMove(board, m).board;
+    const sc = minimax(nb, next, aiColor, depth - 1, alpha, beta).score;
+    if (sc < best) { best = sc; bestMove = m; }
+    beta = Math.min(beta, sc);
+    if (beta <= alpha) break;
+  }
+  return { score: best, move: bestMove };
+}
+
+function createRoom({ type = 'human', level = '小白', owner }) {
+  const id = randId(type === 'ai' ? 'ai' : 'room');
+  const room = {
+    id,
+    type,
+    level,
+    createdAt: Date.now(),
+    players: { r: owner || null, b: type === 'ai' ? 'AI' : null },
+    spectators: new Set(),
+    board: initBoard(),
+    turn: 'r',
+    captured: { r: [], b: [] },
+    history: [],
+    status: type === 'ai' ? 'playing' : owner ? 'waiting' : 'waiting',
+    winner: null,
+  };
+  rooms.set(id, room);
+  return room;
+}
+
+function roomSummary(room) {
+  const cnt = (room.players.r ? 1 : 0) + (room.players.b && room.players.b !== 'AI' ? 1 : 0);
+  return {
+    id: room.id,
+    status: room.status,
+    players: cnt,
+    spectators: room.spectators.size,
+    canBattle: room.type === 'human' && cnt < 2,
+    canWatch: room.type === 'human' && cnt >= 2,
+    type: room.type,
+    level: room.level,
+  };
+}
+
+function emitRooms() {
+  const list = [...rooms.values()]
+    .filter((r) => r.type === 'human')
+    .map(roomSummary)
+    .sort((a, b) => b.id.localeCompare(a.id));
+  io.emit('rooms_update', list);
+}
+
+function userSide(room, username) {
+  if (room.players.r === username) return 'r';
+  if (room.players.b === username) return 'b';
+  return 'spectator';
+}
+
+function maybeEnd(room) {
+  const side = room.turn;
+  const lm = legalMoves(room.board, side);
+  if (lm.length) return;
+  room.status = 'ended';
+  if (isInCheck(room.board, side)) room.winner = side === 'r' ? 'b' : 'r';
+  else room.winner = 'draw';
+}
+
+function pushState(room) {
+  io.to(room.id).emit('room_state', {
+    id: room.id,
+    type: room.type,
+    level: room.level,
+    players: room.players,
+    turn: room.turn,
+    board: room.board,
+    captured: room.captured,
+    status: room.status,
+    winner: room.winner,
+  });
+}
+
+function doMove(room, move, byUser, color) {
+  const legal = legalMoves(room.board, color);
+  if (!legal.find((m) => equalMove(m, move))) return { ok: false, error: '非法走子' };
+  const piece = room.board[move.from.y][move.from.x];
+  const { board: nb, captured } = applyMove(room.board, move);
+  room.board = nb;
+  if (captured) room.captured[color].push(captured);
+  room.history.push({ move, piece, captured, by: byUser, color });
+  room.turn = color === 'r' ? 'b' : 'r';
+  room.status = 'playing';
+  maybeEnd(room);
+  pushState(room);
+  emitRooms();
+  return { ok: true };
+}
+
+function maybeAiMove(room) {
+  if (room.type !== 'ai' || room.status !== 'playing' || room.turn !== 'b') return;
+  const depth = room.level === '小白' ? 1 : room.level === '爱好者' ? 2 : 3;
+  setTimeout(() => {
+    const mm = minimax(room.board, 'b', 'b', depth, -Infinity, Infinity);
+    if (!mm.move) return;
+    doMove(room, mm.move, 'AI', 'b');
+  }, 350);
+}
+
+app.post('/api/register', (req, res) => {
+  const { username, password } = req.body || {};
+  if (!username || !password) return res.status(400).json({ error: '用户名和密码不能为空' });
+  db.run('INSERT INTO users(username,password) VALUES (?,?)', [username, password], (err) => {
+    if (err) return res.status(400).json({ error: '用户名已存在' });
+    res.json({ ok: true });
+  });
+});
+
+app.post('/api/login', (req, res) => {
+  const { username, password } = req.body || {};
+  db.get('SELECT username,password FROM users WHERE username=?', [username], (err, row) => {
+    if (err || !row || row.password !== password) return res.status(401).json({ error: '用户名或密码错误' });
+    const token = createToken();
+    sessions.set(token, username);
+    res.json({ ok: true, token, username });
+  });
+});
+
+app.get('/api/rooms', authFromReq, (_req, res) => {
+  res.json([...rooms.values()].filter((r) => r.type === 'human').map(roomSummary));
+});
+
+app.post('/api/rooms', authFromReq, (req, res) => {
+  const room = createRoom({ type: 'human', owner: req.username });
+  emitRooms();
+  res.json({ roomId: room.id });
+});
+
+app.post('/api/ai-room', authFromReq, (req, res) => {
+  const level = ['小白', '爱好者', '大师'].includes(req.body?.level) ? req.body.level : '小白';
+  const room = createRoom({ type: 'ai', owner: req.username, level });
+  res.json({ roomId: room.id, level });
+});
+
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  const username = token && sessions.get(token);
+  if (!username) return next(new Error('unauthorized'));
+  socket.username = username;
+  next();
+});
+
+io.on('connection', (socket) => {
+  socket.on('list_rooms', () => {
+    socket.emit('rooms_update', [...rooms.values()].filter((r) => r.type === 'human').map(roomSummary));
+  });
+
+  socket.on('join_room', ({ roomId, mode }) => {
+    const room = rooms.get(roomId);
+    if (!room) return socket.emit('error_msg', '房间不存在');
+    const uname = socket.username;
+
+    if (room.type === 'human') {
+      const currentSide = userSide(room, uname);
+      if (mode === 'play' && currentSide === 'spectator') {
+        if (!room.players.r) room.players.r = uname;
+        else if (!room.players.b) room.players.b = uname;
+        else return socket.emit('error_msg', '房间已满，只能观战');
+      } else if (mode === 'watch' && currentSide === 'spectator') {
+        room.spectators.add(uname);
+      }
+      if (room.players.r && room.players.b) room.status = 'playing';
+    }
+
+    if (room.type === 'ai') {
+      if (room.players.r !== uname) return socket.emit('error_msg', 'AI房间仅房主可进入');
+    }
+
+    socket.join(roomId);
+    socket.data.roomId = roomId;
+    socket.emit('joined_room', { roomId, side: userSide(room, uname), username: uname, type: room.type });
+    pushState(room);
+    emitRooms();
+  });
+
+  socket.on('make_move', ({ roomId, from, to }) => {
+    const room = rooms.get(roomId);
+    if (!room || room.status === 'ended') return;
+    const uname = socket.username;
+    const side = userSide(room, uname);
+    if (side !== 'r' && side !== 'b') return socket.emit('error_msg', '观战者不能走子');
+    if (room.turn !== side) return socket.emit('error_msg', '还没轮到你');
+    const ret = doMove(room, { from, to }, uname, side);
+    if (!ret.ok) return socket.emit('error_msg', ret.error);
+    maybeAiMove(room);
+  });
+
+  socket.on('undo', ({ roomId }) => {
+    const room = rooms.get(roomId);
+    if (!room || !room.history.length || room.status === 'ended') return;
+    const uname = socket.username;
+    const side = userSide(room, uname);
+    if (side !== 'r' && side !== 'b') return;
+    const last = room.history[room.history.length - 1];
+    if (last.by !== uname) return socket.emit('error_msg', '只能悔自己的上一步');
+    if (room.turn === side) return socket.emit('error_msg', '对方已走，不能悔棋');
+
+    const { from, to } = last.move;
+    room.board[from.y][from.x] = last.piece;
+    room.board[to.y][to.x] = last.captured || null;
+    if (last.captured) room.captured[last.color].pop();
+    room.history.pop();
+    room.turn = side;
+    room.status = 'playing';
+    room.winner = null;
+    pushState(room);
+  });
+
+  socket.on('disconnect', () => {
+    const roomId = socket.data.roomId;
+    if (!roomId) return;
+    const room = rooms.get(roomId);
+    if (!room) return;
+    room.spectators.delete(socket.username);
+    emitRooms();
+  });
+});
+
+app.get(/.*/, (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`Xiangqi server running: http://107.174.90.31:${PORT}`);
+});
