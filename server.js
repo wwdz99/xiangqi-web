@@ -511,6 +511,16 @@ app.get('/api/rooms', authFromReq, (_req, res) => {
   res.json([...rooms.values()].filter((r) => r.type === 'human').map(roomSummary));
 });
 
+app.get('/api/my-active-room', authFromReq, (req, res) => {
+  for (const room of rooms.values()) {
+    if (room.status === 'ended') continue;
+    if (room.players.r === req.username || room.players.b === req.username) {
+      return res.json({ roomId: room.id, type: room.type, status: room.status });
+    }
+  }
+  res.json({ roomId: null });
+});
+
 app.post('/api/rooms', authFromReq, (req, res) => {
   const room = createRoom({ type: 'human', owner: req.username });
   emitRooms();

@@ -25,6 +25,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .muted { color: var(--muted); }
 .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .mode-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.resume-bar { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:8px 0 12px; padding:10px; border:1px solid #bfdbfe; background:#eff6ff; color:#1e3a8a; border-radius:10px; }
 .ai-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .rooms { display: grid; gap: 10px; }
 .room-item { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; justify-content: space-between; align-items: center; }

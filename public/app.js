@@ -8,6 +8,7 @@ const state = {
   selected: null,
   possible: [],
   tickTimer: null,
+  myActiveRoomId: null,
 };
 
 const pieceName = {
@@ -114,8 +115,25 @@ function connectSocket() {
 }
 
 async function loadRooms() {
-  const list = await api('/api/rooms');
+  const [list, active] = await Promise.all([
+    api('/api/rooms'),
+    api('/api/my-active-room')
+  ]);
+  state.myActiveRoomId = active.roomId || null;
+  renderResumeBar(active);
   renderRooms(list);
+}
+
+function renderResumeBar(active) {
+  const bar = $('resumeBar');
+  const text = $('resumeText');
+  if (active?.roomId) {
+    bar.classList.remove('hidden');
+    text.textContent = `你有进行中的对局：${active.roomId}`;
+  } else {
+    bar.classList.add('hidden');
+    text.textContent = '';
+  }
 }
 
 function renderRooms(list) {
@@ -321,6 +339,11 @@ $('createRoomBtn').onclick = async () => {
 };
 
 $('refreshRoomsBtn').onclick = () => loadRooms();
+
+$('resumeBtn').onclick = () => {
+  if (!state.myActiveRoomId) return;
+  state.socket.emit('join_room', { roomId: state.myActiveRoomId, mode: 'play' });
+};
 
 Array.from(document.querySelectorAll('.aiLevelBtn')).forEach((b) => {
   b.onclick = async () => {
