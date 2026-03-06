@@ -35,7 +35,10 @@
 
     <section id="lobbyView" class="hidden">
       <div class="card">
-        <h2>选择模式</h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <h2>选择模式</h2>
+          <button id="logoutBtnLobby" class="ghost">退出登录</button>
+        </div>
         <div class="mode-grid">
           <div class="mode-card">
             <h3>人人对战</h3>
@@ -68,7 +71,9 @@
         </div>
         <div class="room-actions">
           <button id="undoBtn" class="ghost">悔棋</button>
-          <button id="backLobbyBtn">返回模式页</button>
+          <button id="resignBtn" class="ghost danger">认输</button>
+          <button id="backLobbyBtn">返回大厅</button>
+          <button id="logoutBtnRoom" class="ghost">退出登录</button>
         </div>
       </div>
 
@@ -87,6 +92,17 @@
           <div class="cap-block">
             <div class="cap-title">黑方吃子</div>
             <div id="capturedBlack" class="captured"></div>
+          </div>
+          <div class="cap-block">
+            <div class="cap-title">每步限时（双方同意）</div>
+            <div class="time-btns">
+              <button class="ghost timeBtn" data-min="1">1分钟</button>
+              <button class="ghost timeBtn" data-min="2">2分钟</button>
+              <button class="ghost timeBtn" data-min="3">3分钟</button>
+              <button class="ghost timeBtn" data-min="4">4分钟</button>
+              <button class="ghost timeBtn" data-min="5">5分钟</button>
+            </div>
+            <p id="timerInfo" class="muted"></p>
           </div>
         </aside>
       </div>

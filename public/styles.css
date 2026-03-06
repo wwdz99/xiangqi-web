@@ -18,6 +18,7 @@ body { margin: 0; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; bac
 input, button { border-radius: 10px; border: 1px solid var(--line); padding: 10px 12px; font-size: 15px; }
 button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
 button.ghost { background: #f3f4f6; color: #111827; border: 1px solid #d1d5db; }
+button.danger { color: #991b1b; border-color: #fecaca; background: #fef2f2; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
@@ -36,6 +37,8 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .status-strong { font-weight: 700; color: #0f172a; background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; border-radius: 10px; }
 .cap-block { margin-top: 10px; }
 .cap-title { font-size: 13px; color: #475569; margin-bottom: 6px; }
+.time-btns { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+.time-btns button { padding: 6px 8px; font-size: 13px; }
 .captured { min-height: 42px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 0; }
 .cap { width: 30px; height: 30px; border-radius: 999px; border: 1px solid #d1b48f; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: #f8e7cf; }
 .cap.r { color: #b91c1c; }

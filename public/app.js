@@ -7,6 +7,7 @@ const state = {
   side: 'spectator',
   selected: null,
   possible: [],
+  tickTimer: null,
 };
 
 const pieceName = {
@@ -54,6 +55,24 @@ function refreshAuthUI() {
     badge.classList.add('hidden');
     switchView('authView');
   }
+}
+
+function logout() {
+  state.token = '';
+  state.username = '';
+  state.roomId = null;
+  state.room = null;
+  localStorage.removeItem('token');
+  localStorage.removeItem('username');
+  if (state.socket) {
+    state.socket.disconnect();
+    state.socket = null;
+  }
+  if (state.tickTimer) {
+    clearInterval(state.tickTimer);
+    state.tickTimer = null;
+  }
+  refreshAuthUI();
 }
 
 async function login(username, password) {
@@ -179,13 +198,40 @@ function renderCaptured() {
   });
 }
 
+function renderTimerInfo() {
+  const el = $('timerInfo');
+  const room = state.room;
+  if (!room || !room.timeControl) {
+    el.textContent = '';
+    return;
+  }
+
+  if (!room.timeControl.enabled) {
+    const mine = state.side === 'r' || state.side === 'b' ? room.timeControl.agreed?.[state.side] : null;
+    const r = room.timeControl.agreed?.r || '-';
+    const b = room.timeControl.agreed?.b || '-';
+    el.textContent = `未生效：红方=${r} 分钟，黑方=${b} 分钟${mine ? `（你已选择 ${mine} 分钟）` : ''}`;
+    return;
+  }
+
+  const sec = room.timeControl.perMoveSec || 0;
+  const leftMs = Math.max(0, (room.timeControl.turnDeadline || 0) - Date.now());
+  const left = Math.ceil(leftMs / 1000);
+  const m = Math.floor(left / 60);
+  const s = String(left % 60).padStart(2, '0');
+  const sideTxt = room.turn === 'r' ? '红方' : '黑方';
+  el.textContent = `每步 ${Math.floor(sec / 60)} 分钟 ｜ ${sideTxt}剩余：${m}:${s}`;
+}
+
 function renderRoom() {
   if (!state.room) return;
   const room = state.room;
   const sideTxt = state.side === 'spectator' ? '观战' : state.side === 'r' ? '红方' : '黑方';
   const turnTxt = room.turn === 'r' ? '红方' : '黑方';
-  const statusTxt = room.status === 'waiting' ? '等待对手' : room.status === 'playing' ? '对局中' : '已结束';
-  $('roomStatus').textContent = `当前身份：${sideTxt} ｜ 当前行棋：${turnTxt} ｜ 状态：${statusTxt}${room.winner ? ` ｜ 结果：${room.winner === 'draw' ? '和棋' : room.winner === 'r' ? '红胜' : '黑胜'}` : ''}`;
+  const statusTxt = room.status === 'waiting' ? '等待开始（请双方选择步时）' : room.status === 'playing' ? '对局中' : '已结束';
+  $('roomStatus').textContent = `当前身份：${sideTxt} ｜ 当前行棋：${turnTxt} ｜ 状态：${statusTxt}${room.winner ? ` ｜ 结果：${room.winner === 'draw' ? '和棋' : room.winner === 'r' ? '红胜' : '黑胜'}` : ''}${room.endReason ? ` ｜ ${room.endReason}` : ''}`;
+
+  renderTimerInfo();
 
   const boardEl = $('board');
   boardEl.innerHTML = '';
@@ -283,6 +329,11 @@ $('undoBtn').onclick = () => {
   state.socket.emit('undo', { roomId: state.roomId });
 };
 
+$('resignBtn').onclick = () => {
+  if (!state.roomId) return;
+  state.socket.emit('resign', { roomId: state.roomId });
+};
+
 $('backLobbyBtn').onclick = () => {
   state.roomId = null;
   state.room = null;
@@ -290,5 +341,20 @@ $('backLobbyBtn').onclick = () => {
   switchView('lobbyView');
   loadRooms();
 };
+
+$('logoutBtnLobby').onclick = () => logout();
+$('logoutBtnRoom').onclick = () => logout();
+
+Array.from(document.querySelectorAll('.timeBtn')).forEach((btn) => {
+  btn.onclick = () => {
+    if (!state.roomId) return;
+    const minutes = Number(btn.dataset.min);
+    state.socket.emit('set_time_control', { roomId: state.roomId, minutes });
+  };
+});
+
+state.tickTimer = setInterval(() => {
+  if (state.room && !$('roomView').classList.contains('hidden')) renderTimerInfo();
+}, 1000);
 
 refreshAuthUI();

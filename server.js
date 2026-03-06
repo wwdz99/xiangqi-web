@@ -313,8 +313,16 @@ function createRoom({ type = 'human', level = '小白', owner }) {
     turn: 'r',
     captured: { r: [], b: [] },
     history: [],
-    status: type === 'ai' ? 'playing' : owner ? 'waiting' : 'waiting',
+    status: type === 'ai' ? 'playing' : 'waiting',
     winner: null,
+    endReason: null,
+    timeControl: {
+      enabled: false,
+      perMoveSec: null,
+      agreed: { r: null, b: null },
+      turnDeadline: null,
+      timer: null,
+    },
   };
   rooms.set(id, room);
   return room;
@@ -348,13 +356,38 @@ function userSide(room, username) {
   return 'spectator';
 }
 
+function clearRoomTimer(room) {
+  if (room.timeControl?.timer) {
+    clearTimeout(room.timeControl.timer);
+    room.timeControl.timer = null;
+  }
+}
+
+function setRoomEnded(room, winner, reason) {
+  room.status = 'ended';
+  room.winner = winner;
+  room.endReason = reason || null;
+  clearRoomTimer(room);
+}
+
+function scheduleTurnTimer(room) {
+  clearRoomTimer(room);
+  if (!room.timeControl?.enabled || room.status !== 'playing') return;
+  const sec = room.timeControl.perMoveSec;
+  room.timeControl.turnDeadline = Date.now() + sec * 1000;
+  room.timeControl.timer = setTimeout(() => handleTimeout(room.id), sec * 1000);
+}
+
 function maybeEnd(room) {
   const side = room.turn;
   const lm = legalMoves(room.board, side);
-  if (lm.length) return;
-  room.status = 'ended';
-  if (isInCheck(room.board, side)) room.winner = side === 'r' ? 'b' : 'r';
-  else room.winner = 'draw';
+  if (lm.length) return false;
+  if (isInCheck(room.board, side)) {
+    setRoomEnded(room, side === 'r' ? 'b' : 'r', `${side === 'r' ? '红方' : '黑方'}无子可走，被将死`);
+  } else {
+    setRoomEnded(room, 'draw', '无子可走，和棋');
+  }
+  return true;
 }
 
 function pushState(room) {
@@ -368,6 +401,13 @@ function pushState(room) {
     captured: room.captured,
     status: room.status,
     winner: room.winner,
+    endReason: room.endReason,
+    timeControl: {
+      enabled: room.timeControl.enabled,
+      perMoveSec: room.timeControl.perMoveSec,
+      turnDeadline: room.timeControl.turnDeadline,
+      agreed: room.timeControl.agreed,
+    },
   });
 }
 
@@ -381,7 +421,9 @@ function doMove(room, move, byUser, color) {
   room.history.push({ move, piece, captured, by: byUser, color });
   room.turn = color === 'r' ? 'b' : 'r';
   room.status = 'playing';
+  room.endReason = null;
   maybeEnd(room);
+  if (room.status === 'playing') scheduleTurnTimer(room);
   pushState(room);
   emitRooms();
   return { ok: true };
@@ -391,10 +433,33 @@ function maybeAiMove(room) {
   if (room.type !== 'ai' || room.status !== 'playing' || room.turn !== 'b') return;
   const depth = room.level === '小白' ? 1 : room.level === '爱好者' ? 2 : 3;
   setTimeout(() => {
+    if (room.status !== 'playing' || room.turn !== 'b') return;
     const mm = minimax(room.board, 'b', 'b', depth, -Infinity, Infinity);
     if (!mm.move) return;
     doMove(room, mm.move, 'AI', 'b');
   }, 350);
+}
+
+function handleTimeout(roomId) {
+  const room = rooms.get(roomId);
+  if (!room || room.status !== 'playing' || !room.timeControl.enabled) return;
+  const side = room.turn;
+  const legal = legalMoves(room.board, side);
+  if (!legal.length) {
+    if (isInCheck(room.board, side)) {
+      setRoomEnded(room, side === 'r' ? 'b' : 'r', `${side === 'r' ? '红方' : '黑方'}超时且无子可走，判负`);
+    } else {
+      setRoomEnded(room, 'draw', '超时时无子可走，和棋');
+    }
+    pushState(room);
+    emitRooms();
+    return;
+  }
+  const randomMove = legal[Math.floor(Math.random() * legal.length)];
+  const by = side === 'r' ? room.players.r : room.players.b;
+  doMove(room, randomMove, by || 'system', side);
+  io.to(room.id).emit('error_msg', `${side === 'r' ? '红方' : '黑方'}超时，系统已随机走子`);
+  if (room.type === 'ai') maybeAiMove(room);
 }
 
 app.post('/api/register', (req, res) => {
@@ -459,11 +524,15 @@ io.on('connection', (socket) => {
       } else if (mode === 'watch' && currentSide === 'spectator') {
         room.spectators.add(uname);
       }
-      if (room.players.r && room.players.b) room.status = 'playing';
+      if (room.players.r && room.players.b && !room.timeControl.enabled) {
+        room.status = 'waiting'; // 等双方同意步时
+      }
     }
 
     if (room.type === 'ai') {
       if (room.players.r !== uname) return socket.emit('error_msg', 'AI房间仅房主可进入');
+      room.status = 'playing';
+      if (!room.timeControl.enabled) scheduleTurnTimer(room);
     }
 
     socket.join(roomId);
@@ -476,6 +545,7 @@ io.on('connection', (socket) => {
   socket.on('make_move', ({ roomId, from, to }) => {
     const room = rooms.get(roomId);
     if (!room || room.status === 'ended') return;
+    if (room.status !== 'playing') return socket.emit('error_msg', '对局尚未开始，请先完成步时设置');
     const uname = socket.username;
     const side = userSide(room, uname);
     if (side !== 'r' && side !== 'b') return socket.emit('error_msg', '观战者不能走子');
@@ -503,7 +573,46 @@ io.on('connection', (socket) => {
     room.turn = side;
     room.status = 'playing';
     room.winner = null;
+    room.endReason = null;
+    if (room.timeControl.enabled) scheduleTurnTimer(room);
     pushState(room);
+  });
+
+  socket.on('resign', ({ roomId }) => {
+    const room = rooms.get(roomId);
+    if (!room || room.status === 'ended') return;
+    const uname = socket.username;
+    const side = userSide(room, uname);
+    if (side !== 'r' && side !== 'b') return;
+    const winner = side === 'r' ? 'b' : 'r';
+    setRoomEnded(room, winner, `${side === 'r' ? '红方' : '黑方'}认输`);
+    pushState(room);
+    emitRooms();
+  });
+
+  socket.on('set_time_control', ({ roomId, minutes }) => {
+    const room = rooms.get(roomId);
+    if (!room || room.type !== 'human' || room.status === 'ended') return;
+    const uname = socket.username;
+    const side = userSide(room, uname);
+    if (side !== 'r' && side !== 'b') return;
+    const m = Number(minutes);
+    if (![1, 2, 3, 4, 5].includes(m)) return socket.emit('error_msg', '步时需在1-5分钟');
+
+    room.timeControl.agreed[side] = m;
+    if (room.timeControl.agreed.r && room.timeControl.agreed.b) {
+      if (room.timeControl.agreed.r !== room.timeControl.agreed.b) {
+        room.timeControl.agreed = { r: null, b: null };
+        io.to(room.id).emit('error_msg', '双方步时不一致，请重新选择');
+      } else {
+        room.timeControl.enabled = true;
+        room.timeControl.perMoveSec = room.timeControl.agreed.r * 60;
+        room.status = 'playing';
+        scheduleTurnTimer(room);
+      }
+    }
+    pushState(room);
+    emitRooms();
   });
 
   socket.on('disconnect', () => {
