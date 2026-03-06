@@ -157,26 +157,25 @@ function possibleMovesFrom(from) {
 }
 
 function renderCaptured() {
-  const top = $('capturedTop');
-  const bottom = $('capturedBottom');
-  top.innerHTML = '';
-  bottom.innerHTML = '';
-  const oppColor = state.side === 'b' ? 'r' : 'b';
-  const mineColor = state.side === 'b' ? 'b' : 'r';
-  const topList = state.room.captured[oppColor] || [];
-  const bottomList = state.room.captured[mineColor] || [];
+  const red = $('capturedRed');
+  const black = $('capturedBlack');
+  red.innerHTML = '';
+  black.innerHTML = '';
 
-  topList.forEach((p) => {
+  const redList = state.room.captured.r || [];
+  const blackList = state.room.captured.b || [];
+
+  redList.forEach((p) => {
     const s = document.createElement('span');
     s.className = `cap ${p.color}`;
     s.textContent = charOf(p);
-    top.appendChild(s);
+    red.appendChild(s);
   });
-  bottomList.forEach((p) => {
+  blackList.forEach((p) => {
     const s = document.createElement('span');
     s.className = `cap ${p.color}`;
     s.textContent = charOf(p);
-    bottom.appendChild(s);
+    black.appendChild(s);
   });
 }
 
@@ -185,17 +184,23 @@ function renderRoom() {
   const room = state.room;
   const sideTxt = state.side === 'spectator' ? '观战' : state.side === 'r' ? '红方' : '黑方';
   const turnTxt = room.turn === 'r' ? '红方' : '黑方';
-  $('roomStatus').textContent = `你是：${sideTxt} | 轮到：${turnTxt} | 状态：${room.status}${room.winner ? ` | 结果：${room.winner === 'draw' ? '和棋' : room.winner === 'r' ? '红胜' : '黑胜'}` : ''}`;
+  const statusTxt = room.status === 'waiting' ? '等待对手' : room.status === 'playing' ? '对局中' : '已结束';
+  $('roomStatus').textContent = `当前身份：${sideTxt} ｜ 当前行棋：${turnTxt} ｜ 状态：${statusTxt}${room.winner ? ` ｜ 结果：${room.winner === 'draw' ? '和棋' : room.winner === 'r' ? '红胜' : '黑胜'}` : ''}`;
 
   const boardEl = $('board');
   boardEl.innerHTML = '';
+
+  const river = document.createElement('div');
+  river.className = 'river';
+  river.textContent = state.side === 'b' ? '汉界  楚河' : '楚河  汉界';
+  boardEl.appendChild(river);
 
   for (let vy = 0; vy < 10; vy++) {
     for (let vx = 0; vx < 9; vx++) {
       const { x, y } = fromViewPos(vx, vy);
       const p = room.board[y][x];
       const cell = document.createElement('div');
-      cell.className = `cell ${vy === 9 ? 'row9' : ''}`;
+      cell.className = `cell row${vy} col${vx}`;
 
       if (state.selected && state.selected.x === x && state.selected.y === y) cell.classList.add('sel');
 
