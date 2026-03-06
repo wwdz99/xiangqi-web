@@ -45,14 +45,17 @@ function switchView(v) {
 
 function refreshAuthUI() {
   const badge = $('userBadge');
+  const logoutTop = $('logoutBtnTop');
   if (state.token && state.username) {
     badge.classList.remove('hidden');
+    logoutTop.classList.remove('hidden');
     badge.textContent = `已登录：${state.username}`;
     switchView('lobbyView');
     connectSocket();
     loadRooms();
   } else {
     badge.classList.add('hidden');
+    logoutTop.classList.add('hidden');
     switchView('authView');
   }
 }
@@ -214,6 +217,11 @@ function renderTimerInfo() {
     return;
   }
 
+  if (!room.timeControl.turnDeadline || room.status !== 'playing') {
+    el.textContent = `每步 ${Math.floor((room.timeControl.perMoveSec || 0) / 60)} 分钟 ｜ 对局已结束`;
+    return;
+  }
+
   const sec = room.timeControl.perMoveSec || 0;
   const leftMs = Math.max(0, (room.timeControl.turnDeadline || 0) - Date.now());
   const left = Math.ceil(leftMs / 1000);
@@ -342,8 +350,7 @@ $('backLobbyBtn').onclick = () => {
   loadRooms();
 };
 
-$('logoutBtnLobby').onclick = () => logout();
-$('logoutBtnRoom').onclick = () => logout();
+$('logoutBtnTop').onclick = () => logout();
 
 Array.from(document.querySelectorAll('.timeBtn')).forEach((btn) => {
   btn.onclick = () => {

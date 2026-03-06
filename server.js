@@ -323,6 +323,7 @@ function createRoom({ type = 'human', level = '小白', owner }) {
       turnDeadline: null,
       timer: null,
     },
+    onlineUsers: new Set(),
   };
   rooms.set(id, room);
   return room;
@@ -342,12 +343,33 @@ function roomSummary(room) {
   };
 }
 
+function userHasActiveBattle(username, exceptRoomId = null) {
+  for (const room of rooms.values()) {
+    if (room.id === exceptRoomId) continue;
+    if (room.status === 'ended') continue;
+    if (room.players.r === username || room.players.b === username) return room.id;
+  }
+  return null;
+}
+
 function emitRooms() {
   const list = [...rooms.values()]
     .filter((r) => r.type === 'human')
     .map(roomSummary)
     .sort((a, b) => b.id.localeCompare(a.id));
   io.emit('rooms_update', list);
+}
+
+function maybeDestroyRoom(roomId) {
+  const room = rooms.get(roomId);
+  if (!room) return;
+  if (room.status !== 'ended') return;
+  const rOnline = room.players.r && room.onlineUsers.has(room.players.r);
+  const bOnline = room.players.b && room.players.b !== 'AI' && room.onlineUsers.has(room.players.b);
+  if (!rOnline && !bOnline) {
+    clearRoomTimer(room);
+    rooms.delete(roomId);
+  }
 }
 
 function userSide(room, username) {
@@ -368,11 +390,15 @@ function setRoomEnded(room, winner, reason) {
   room.winner = winner;
   room.endReason = reason || null;
   clearRoomTimer(room);
+  room.timeControl.turnDeadline = null;
 }
 
 function scheduleTurnTimer(room) {
   clearRoomTimer(room);
-  if (!room.timeControl?.enabled || room.status !== 'playing') return;
+  if (!room.timeControl?.enabled || room.status !== 'playing') {
+    room.timeControl.turnDeadline = null;
+    return;
+  }
   const sec = room.timeControl.perMoveSec;
   room.timeControl.turnDeadline = Date.now() + sec * 1000;
   room.timeControl.timer = setTimeout(() => handleTimeout(room.id), sec * 1000);
@@ -518,6 +544,8 @@ io.on('connection', (socket) => {
     if (room.type === 'human') {
       const currentSide = userSide(room, uname);
       if (mode === 'play' && currentSide === 'spectator') {
+        const activeRoom = userHasActiveBattle(uname, room.id);
+        if (activeRoom) return socket.emit('error_msg', `你正在房间 ${activeRoom} 对战，不能同时参战其他房间`);
         if (!room.players.r) room.players.r = uname;
         else if (!room.players.b) room.players.b = uname;
         else return socket.emit('error_msg', '房间已满，只能观战');
@@ -531,12 +559,15 @@ io.on('connection', (socket) => {
 
     if (room.type === 'ai') {
       if (room.players.r !== uname) return socket.emit('error_msg', 'AI房间仅房主可进入');
+      const activeRoom = userHasActiveBattle(uname, room.id);
+      if (activeRoom) return socket.emit('error_msg', `你正在房间 ${activeRoom} 对战，不能同时参战其他房间`);
       room.status = 'playing';
       if (!room.timeControl.enabled) scheduleTurnTimer(room);
     }
 
     socket.join(roomId);
     socket.data.roomId = roomId;
+    room.onlineUsers.add(uname);
     socket.emit('joined_room', { roomId, side: userSide(room, uname), username: uname, type: room.type });
     pushState(room);
     emitRooms();
@@ -621,6 +652,8 @@ io.on('connection', (socket) => {
     const room = rooms.get(roomId);
     if (!room) return;
     room.spectators.delete(socket.username);
+    room.onlineUsers.delete(socket.username);
+    maybeDestroyRoom(roomId);
     emitRooms();
   });
 });

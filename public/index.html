@@ -10,7 +10,10 @@
   <div class="container">
     <header class="topbar">
       <h1>云象棋</h1>
-      <div id="userBadge" class="badge hidden"></div>
+      <div class="top-right">
+        <div id="userBadge" class="badge hidden"></div>
+        <button id="logoutBtnTop" class="ghost hidden">退出登录</button>
+      </div>
     </header>
 
     <section id="authView" class="card">
@@ -35,10 +38,7 @@
 
     <section id="lobbyView" class="hidden">
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-          <h2>选择模式</h2>
-          <button id="logoutBtnLobby" class="ghost">退出登录</button>
-        </div>
+        <h2>选择模式</h2>
         <div class="mode-grid">
           <div class="mode-card">
             <h3>人人对战</h3>
@@ -73,7 +73,6 @@
           <button id="undoBtn" class="ghost">悔棋</button>
           <button id="resignBtn" class="ghost danger">认输</button>
           <button id="backLobbyBtn">返回大厅</button>
-          <button id="logoutBtnRoom" class="ghost">退出登录</button>
         </div>
       </div>
 
