@@ -449,6 +449,15 @@ function doMove(room, move, byUser, color) {
   room.turn = color === 'r' ? 'b' : 'r';
   room.status = 'playing';
   room.endReason = null;
+
+  const gaveCheck = isInCheck(room.board, room.turn);
+  io.to(room.id).emit('move_event', {
+    capture: !!captured,
+    check: gaveCheck,
+    color,
+    by: byUser,
+  });
+
   maybeEnd(room);
   if (room.status === 'playing') scheduleTurnTimer(room);
   pushState(room);

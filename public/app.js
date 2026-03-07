@@ -23,6 +23,45 @@ const pieceName = {
 
 const $ = (id) => document.getElementById(id);
 
+let audioCtx = null;
+function ensureAudioCtx() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function playMoveSound() {
+  const ctx = ensureAudioCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(420, now);
+  osc.frequency.exponentialRampToValueAtTime(230, now + 0.08);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.18, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.10);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.11);
+}
+
+function speakCN(text) {
+  if (!('speechSynthesis' in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN';
+    u.rate = 1.0;
+    u.pitch = 1.0;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  } catch (_) {}
+}
+
 function showToast(msg) {
   const t = $('toast');
   t.textContent = msg;
@@ -126,6 +165,11 @@ function connectSocket() {
     state.side = 'spectator';
     switchView('lobbyView');
     loadRooms();
+  });
+  state.socket.on('move_event', ({ capture, check }) => {
+    playMoveSound();
+    if (capture) speakCN('吃');
+    if (check) setTimeout(() => speakCN('将军'), capture ? 380 : 0);
   });
   state.socket.on('error_msg', (m) => showToast(m));
 }
