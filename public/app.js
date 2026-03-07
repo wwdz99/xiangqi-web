@@ -111,6 +111,22 @@ function connectSocket() {
     state.room = room;
     renderRoom();
   });
+  state.socket.on('left_room', ({ destroyed }) => {
+    state.roomId = null;
+    state.room = null;
+    state.side = 'spectator';
+    switchView('lobbyView');
+    loadRooms();
+    showToast(destroyed ? '已退出，房间已销毁' : '已退出房间');
+  });
+  state.socket.on('room_closed', (msg) => {
+    showToast(msg || '房间已关闭');
+    state.roomId = null;
+    state.room = null;
+    state.side = 'spectator';
+    switchView('lobbyView');
+    loadRooms();
+  });
   state.socket.on('error_msg', (m) => showToast(m));
 }
 
@@ -363,6 +379,11 @@ $('undoBtn').onclick = () => {
 $('resignBtn').onclick = () => {
   if (!state.roomId) return;
   state.socket.emit('resign', { roomId: state.roomId });
+};
+
+$('leaveRoomBtn').onclick = () => {
+  if (!state.roomId) return;
+  state.socket.emit('leave_room', { roomId: state.roomId });
 };
 
 $('backLobbyBtn').onclick = () => {

@@ -307,6 +307,7 @@ function createRoom({ type = 'human', level = '小白', owner }) {
     type,
     level,
     createdAt: Date.now(),
+    owner: owner || null,
     players: { r: owner || null, b: type === 'ai' ? 'AI' : null },
     spectators: new Set(),
     board: initBoard(),
@@ -654,6 +655,50 @@ io.on('connection', (socket) => {
     }
     pushState(room);
     emitRooms();
+  });
+
+  socket.on('leave_room', ({ roomId }) => {
+    const room = rooms.get(roomId);
+    const uname = socket.username;
+    if (!room) {
+      socket.leave(roomId);
+      socket.data.roomId = null;
+      return socket.emit('left_room', { destroyed: false });
+    }
+
+    const side = userSide(room, uname);
+    if (room.status === 'playing' && (side === 'r' || side === 'b')) {
+      return socket.emit('error_msg', '棋局进行中，不能退出房间');
+    }
+
+    room.spectators.delete(uname);
+    room.onlineUsers.delete(uname);
+    socket.leave(roomId);
+    socket.data.roomId = null;
+
+    if (room.owner === uname && room.type === 'human' && room.status !== 'playing') {
+      clearRoomTimer(room);
+      rooms.delete(roomId);
+      io.to(roomId).emit('room_closed', '房主退出，房间已销毁');
+      emitRooms();
+      return socket.emit('left_room', { destroyed: true });
+    }
+
+    if (room.status !== 'playing') {
+      if (room.players.r === uname) room.players.r = null;
+      if (room.players.b === uname) room.players.b = null;
+      if (!room.players.r && !room.players.b) {
+        clearRoomTimer(room);
+        rooms.delete(roomId);
+        emitRooms();
+        return socket.emit('left_room', { destroyed: true });
+      }
+      if (!room.players.r || !room.players.b) room.status = 'waiting';
+    }
+
+    pushState(room);
+    emitRooms();
+    socket.emit('left_room', { destroyed: false });
   });
 
   socket.on('disconnect', () => {
