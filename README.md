@@ -1,25 +1,30 @@
 # Xiangqi Web
 
-一个可公开部署的在线中国象棋（象棋）Web 应用，支持：
+![License](https://img.shields.io/badge/license-MIT-green.svg)
+![Node](https://img.shields.io/badge/node-%3E%3D18-339933.svg)
+![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
 
-- 用户注册/登录
+一个可公开部署的在线中国象棋（象棋）Web 应用。
+
+> 支持人机对战、真人联机、观战、步时、悔棋、认输、将军/将死判定。
+
+## 功能特性
+
+- 用户注册 / 登录
 - 人机对战（小白 / 爱好者 / 大师）
 - 多人房间对战与观战
 - 步时设置（双方同意后生效）
 - 悔棋、认输、将军/将死判定
 
-## 许可证
+## 演示截图（可选）
 
-本项目采用 **MIT License**，见 [LICENSE](./LICENSE)。
+你可以放一张项目截图到 `./docs/screenshot.png`，README 会自动展示：
 
-## 技术栈
+```md
+![Xiangqi Web Screenshot](./docs/screenshot.png)
+```
 
-- Node.js
-- Express
-- Socket.IO
-- SQLite3
-
-## 本地运行
+## 快速开始
 
 ### 1) 安装依赖
 
@@ -42,9 +47,7 @@ npm start
 PORT=8080 npm start
 ```
 
-## 脚本管理（Linux）
-
-项目内置了三份脚本：
+## 运行脚本（Linux）
 
 ```bash
 ./start.sh    # 后台启动（写入 server.pid）
@@ -52,21 +55,54 @@ PORT=8080 npm start
 ./restart.sh  # 重启服务
 ```
 
+## 一键部署思路（VPS 推荐）
+
+### 方案 A：Node + PM2
+
+已提供 `ecosystem.config.js`：
+
+```bash
+npm i -g pm2
+pm2 start ecosystem.config.js
+pm2 save
+pm2 startup
+```
+
+### 方案 B：Nginx 反向代理（支持 WebSocket）
+
+仓库已提供模板：
+
+- `deploy/nginx-xiangqi.conf`
+
+把其中 `your_domain.com` 改成你的域名后启用即可。
+
 ## 安全说明
 
 - 密码使用 `bcryptjs` 哈希存储（非明文）
 - 若旧库中存在明文密码，用户首次登录成功后会自动升级为哈希
 
-## 发布到 GitHub 前建议
+## .gitignore 已覆盖
 
-请确认以下文件不会进入仓库：
+以下文件默认不会进入仓库：
 
 - `node_modules/`
 - `data.db`
 - `server.pid`
 - `server.log`
+- `*.tgz`
 
-以上已在 `.gitignore` 中配置。
+## License
+
+本项目采用 **MIT License**，见 [LICENSE](./LICENSE)。
+
+## 贡献
+
+欢迎 Issue / PR：
+
+1. Fork 本仓库
+2. 新建分支
+3. 提交变更
+4. 发起 Pull Request
 
 ## 免责声明
 
