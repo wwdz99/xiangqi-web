@@ -26,14 +26,58 @@
 
 ## 快速开始
 
-### 1) 安装依赖
+### 1) 安装 Node.js 环境
+
+本项目建议使用 **Node.js 18 及以上版本**。
+
+先检查本机是否已安装：
+
+```bash
+node -v
+npm -v
+```
+
+如果未安装，可以按系统选择以下方式：
+
+#### Ubuntu / Debian
+
+```bash
+sudo apt update
+sudo apt install -y nodejs npm
+```
+
+如果你希望安装更新版本，推荐使用 [NodeSource](https://github.com/nodesource/distributions) 或 `nvm`。
+
+#### 使用 nvm（推荐）
+
+安装 nvm 后执行：
+
+```bash
+nvm install 18
+nvm use 18
+```
+
+#### Windows
+
+到 Node.js 官网下载安装包：
+
+- <https://nodejs.org/>
+
+安装完成后重新打开终端，再执行：
+
+```bash
+node -v
+npm -v
+```
+
+### 2) 安装项目依赖
 
 ```bash
 cd xiangqi-web
 npm install
 ```
 
-### 2) 启动服务
+### 3) 启动服务
 
 ```bash
 npm start
