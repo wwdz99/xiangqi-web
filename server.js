@@ -3,6 +3,7 @@ const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
 const sqlite3 = require('sqlite3').verbose();
+const bcrypt = require('bcryptjs');
 const { Server } = require('socket.io');
 
 const PORT = process.env.PORT || 33221;
@@ -498,19 +499,43 @@ function handleTimeout(roomId) {
   if (room.type === 'ai') maybeAiMove(room);
 }
 
-app.post('/api/register', (req, res) => {
-  const { username, password } = req.body || {};
-  if (!username || !password) return res.status(400).json({ error: '用户名和密码不能为空' });
-  db.run('INSERT INTO users(username,password) VALUES (?,?)', [username, password], (err) => {
-    if (err) return res.status(400).json({ error: '用户名已存在' });
-    res.json({ ok: true });
-  });
+app.post('/api/register', async (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    if (!username || !password) return res.status(400).json({ error: '用户名和密码不能为空' });
+    if (String(password).length < 6) return res.status(400).json({ error: '密码至少6位' });
+
+    const passwordHash = await bcrypt.hash(String(password), 10);
+    db.run('INSERT INTO users(username,password) VALUES (?,?)', [username, passwordHash], (err) => {
+      if (err) return res.status(400).json({ error: '用户名已存在' });
+      res.json({ ok: true });
+    });
+  } catch (e) {
+    res.status(500).json({ error: '注册失败，请稍后重试' });
+  }
 });
 
 app.post('/api/login', (req, res) => {
   const { username, password } = req.body || {};
-  db.get('SELECT username,password FROM users WHERE username=?', [username], (err, row) => {
-    if (err || !row || row.password !== password) return res.status(401).json({ error: '用户名或密码错误' });
+  db.get('SELECT username,password FROM users WHERE username=?', [username], async (err, row) => {
+    if (err || !row) return res.status(401).json({ error: '用户名或密码错误' });
+
+    const stored = row.password || '';
+    let ok = false;
+
+    if (stored.startsWith('$2a$') || stored.startsWith('$2b$') || stored.startsWith('$2y$')) {
+      ok = await bcrypt.compare(String(password || ''), stored);
+    } else {
+      // 兼容旧数据（明文），首次成功登录后自动升级为哈希
+      ok = stored === password;
+      if (ok) {
+        const newHash = await bcrypt.hash(String(password || ''), 10);
+        db.run('UPDATE users SET password=? WHERE username=?', [newHash, username]);
+      }
+    }
+
+    if (!ok) return res.status(401).json({ error: '用户名或密码错误' });
+
     const token = createToken();
     sessions.set(token, username);
     res.json({ ok: true, token, username });
@@ -727,5 +752,5 @@ app.get(/.*/, (_req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Xiangqi server running: http://107.174.90.31:${PORT}`);
+  console.log(`Xiangqi server running on ${HOST}:${PORT}`);
 });

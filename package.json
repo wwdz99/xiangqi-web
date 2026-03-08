@@ -1,21 +1,20 @@
 {
   "name": "xiangqi-web",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Simple online Chinese chess (Xiangqi) web app",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js",
+    "dev": "node server.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": ["xiangqi", "chinese-chess", "socket.io", "nodejs"],
+  "author": "Tony Joan",
+  "license": "MIT",
   "type": "commonjs",
   "dependencies": {
+    "bcryptjs": "^3.0.2",
     "express": "^5.2.1",
-    "sl-wukong-engine": "^1.0.0",
     "socket.io": "^4.8.3",
-    "sqlite3": "^5.1.7",
-    "xiangqi": "^1.0.0",
-    "xiangqiops": "^1.0.10"
+    "sqlite3": "^5.1.7"
   }
 }

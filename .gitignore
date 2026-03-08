@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Runtime files
+server.pid
+server.log
+
+# Local database (contains user data)
+data.db
+
+# Build/package artifacts
+*.tgz
+
+# OS/editor noise
+.DS_Store
+*.swp
+*.swo
